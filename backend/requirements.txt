@@ -1,0 +1,17 @@
+fastapi
+uvicorn
+langchain
+langchain-openai
+chromadb
+python-dotenv
+tiktoken
+langchain-community
+langchain-core
+langchain-text-splitters
+langchain-ollama
+langchain-chroma
+langgraph
+rank-bm25
+grandalf
+python-multipart
+pypdf

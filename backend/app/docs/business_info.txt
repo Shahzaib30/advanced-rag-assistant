@@ -1,0 +1,110 @@
+SUBJECT: EMERALD LAKE CABINS & TOURS - MASTER OPERATIONS & KNOWLEDGE BASE
+Classification: Internal/Customer-Facing Support
+Last Updated: May 2026
+
+1.0 CORPORATE IDENTITY & MISSION
+Emerald Lake Cabins & Tours is a premier hospitality and wilderness adventure provider located in the heart of the Maine wilderness. Founded in 2012, our mission is to provide an intersection between luxury comfort and raw natural experience. We operate under a "Leave No Trace" sustainability certification, ensuring that 10% of all booking revenue is redirected toward the preservation of Acadia National Park.
+
+2.0 GEOGRAPHIC & LOGISTICAL DATA
+Primary Address: 420 Northwood Drive, Bar Harbor, Maine, 04609.
+
+Proximity: We are located exactly 4.2 miles from the Hulls Cove Visitor Center of Acadia National Park.
+
+Arrival Protocols: Check-in begins strictly at 3:00 PM. Early check-in (1:00 PM) is available for a $45 premium, subject to cabin availability.
+
+Departure Protocols: Check-out is at 11:00 AM. Late check-out (up to 2:00 PM) incurs a fee of $20 per hour.
+
+3.0 ARCHITECTURAL & ACCOMMODATION HIERARCHY
+Our inventory consists of three distinct cabin classes, each designed for specific demographic needs:
+
+3.1 The Pine Suite (Luxury Couple Tier)
+
+Configuration: 1 Bedroom, 1 Bath.
+
+Inventory: 5 units available.
+
+Key Features: King-sized Alaskan cedar bed, indoor stone fireplace, private outdoor hot tub, and a viewing deck with a telescope for stargazing.
+
+Pricing: Base rate of $250/night. High-season (June-August) rates increase to $310/night.
+
+3.2 The Family Lodge (Group/Family Tier)
+
+Configuration: 3 Bedrooms, 2.5 Baths.
+
+Inventory: 3 units available.
+
+Key Features: Master suite with ensuite, second bedroom with queen bed, third bedroom with four custom-built bunk beds. Includes a chef’s kitchen, 65-inch smart TV, and an expansive screened-in porch.
+
+Pricing: Base rate of $450/night.
+
+3.3 The Lookout (Modern Studio Tier)
+
+Configuration: Studio Loft, 1 Bath.
+
+Inventory: 2 units available.
+
+Key Features: Glass-walled architecture providing 270-degree views of Emerald Lake. Minimalist Scandinavian design, heated floors, and a private path to the ridge-top fire pit.
+
+Pricing: Fixed rate of $350/night.
+
+4.0 PET & ACCESSIBILITY POLICIES
+Pet Policy: We are "Selective Pet Friendly." Dogs under 50 lbs are permitted in The Pine Suite and The Family Lodge. A non-refundable $50 sanitation fee is applied per stay. Cats are currently not permitted due to allergy maintenance protocols.
+
+ADA Compliance: The Pine Suite Unit #1 is fully ADA accessible, featuring ramp access and roll-in showers.
+
+5.0 AMENITIES & WILDERNESS ADVENTURES
+5.1 Watercraft Services
+Guests enjoy complimentary access to our private dock.
+
+Equipment: 8 Old Town Kayaks, 4 Wenonah Canoes, and 6 BOTE Paddleboards.
+
+Safety: USCG-approved life jackets are mandatory and provided at the Boathouse.
+
+5.2 Guided Photography & Nature Hikes
+
+Signature Tour: The "Golden Hour Photography Trek."
+
+Schedule: Tuesdays/Thursdays at 5:00 PM.
+
+Cost: $40 per adult, $20 per child.
+
+Instructor: Professional wildlife photographer "Sarah Miller."
+
+6.0 CULINARY & DINING SERVICES
+While we maintain a self-catering philosophy, we offer a "Farm-to-Cabin" delivery service:
+
+Maine Breakfast Basket: Includes local eggs, smoked bacon, artisanal sourdough, and 100% pure Maine maple syrup. Cost: $25 (Serves 2).
+
+Fire-Pit S’mores Kit: Premium chocolates, marshmallows, and homemade graham crackers. Cost: $15.
+
+7.0 TECHNOLOGY & CONNECTIVITY
+WiFi: All cabins are equipped with Dedicated Starlink High-Speed Terminals. Average speeds are 150 Mbps download / 20 Mbps upload.
+
+Security: 24/7 exterior perimeter monitoring at the Main Gate and Boathouse. No cameras are placed near cabin decks or windows to ensure guest privacy.
+
+8.0 FINANCIAL & CANCELLATION FRAMEWORK
+8.1 Payment Terms
+
+A 50% deposit is required at the time of booking. The remaining balance is auto-charged to the card on file 24 hours prior to check-in.
+
+8.2 Cancellation Policy
+
+Full Refund: If canceled 14+ days prior to arrival.
+
+Partial Refund: 50% of the deposit is returned if canceled between 7 and 13 days prior.
+
+No Refund: Cancellations within 7 days of arrival are non-refundable.
+
+9.0 LEAD GENERATION & CUSTOMER INTAKE PROTOCOLS
+Inquiry Handling: If a user expresses interest in booking, the AI Assistant must acknowledge that dates are subject to rapid change.
+
+Data Requirement: To generate a formal quote or check live calendar integration, the user MUST provide their Full Name, Valid Email Address, and Anticipated Check-in Date.
+
+Follow-up: Once details are captured, our booking engine validates the data, and a specialist (Philip) will email a formal confirmation within 120 minutes.
+
+10.0 EMERGENCY CONTACTS & SAFETY
+Emergency: 911 (All cabins have landlines due to spotty cell service in the woods).
+
+Hospital: Mount Desert Island Hospital (Approx. 15 minutes away).
+
+Wildlife Warning: Do not feed the black bears. Bear-proof trash bins are located at the rear of every cabin and must be locked at all times.
