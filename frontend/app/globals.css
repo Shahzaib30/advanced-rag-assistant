@@ -1,0 +1,113 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --font-sans: var(--font-sans);
+  --font-mono: var(--font-geist-mono);
+  --font-heading: var(--font-sans);
+  --color-sidebar-ring: var(--sidebar-ring);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar: var(--sidebar);
+  --color-chart-5: var(--chart-5);
+  --color-chart-4: var(--chart-4);
+  --color-chart-3: var(--chart-3);
+  --color-chart-2: var(--chart-2);
+  --color-chart-1: var(--chart-1);
+  --color-ring: var(--ring);
+  --color-input: var(--input);
+  --color-border: var(--border);
+  --color-destructive: var(--destructive);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-accent: var(--accent);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-muted: var(--muted);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-secondary: var(--secondary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary: var(--primary);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-popover: var(--popover);
+  --color-card-foreground: var(--card-foreground);
+  --color-card: var(--card);
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-2xl: calc(var(--radius) * 1.8);
+  --radius-3xl: calc(var(--radius) * 2.2);
+  --radius-4xl: calc(var(--radius) * 2.6);
+}
+
+:root {
+  /* High-end Neutral Light Mode (For your dashboard backgrounds) */
+  --background: oklch(0.98 0.005 240); 
+  --foreground: oklch(0.15 0.01 240);
+  
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.15 0.01 240);
+  
+  --primary: oklch(0.25 0.01 240); /* Deep Charcoal */
+  --primary-foreground: oklch(0.98 0 0);
+  
+  --border: oklch(0.92 0.005 240);
+  --input: oklch(0.92 0.005 240);
+  
+  --radius: 1rem; /* Slightly more rounded for that "Modern App" feel */
+}
+
+.dark {
+  /* THE CHARCOAL CORE: L=Lightness, C=Chroma, H=Hue */
+  /* Hue 240 is a subtle blue-ish tint that makes charcoal look "expensive" */
+  --background: oklch(0.12 0.01 240); 
+  --foreground: oklch(0.92 0.005 240);
+  
+  /* GLASS LAYER: Darker and slightly more saturated for contrast */
+  --card: oklch(0.16 0.01 240); 
+  --card-foreground: oklch(0.98 0.005 240);
+  
+  --popover: oklch(0.14 0.01 240);
+  --popover-foreground: oklch(0.98 0.005 240);
+
+  /* BORDERS: Making them very subtle so the glass looks seamless */
+  --border: oklch(1 0 0 / 8%);
+  --input: oklch(1 0 0 / 12%);
+  
+  /* ACCENT: Keep this neutral or slightly slate */
+  --accent: oklch(0.22 0.01 240);
+  --accent-foreground: oklch(0.98 0 0);
+
+  /* SIDEBAR: Darker charcoal to separate from the main chat area */
+  --sidebar: oklch(0.10 0.01 240);
+  --sidebar-foreground: oklch(0.90 0.005 240);
+  --sidebar-border: oklch(1 0 0 / 5%);
+}
+
+@layer base {
+  /* This creates the Grainy Texture you wanted */
+  body::before {
+    content: "";
+    @apply fixed inset-0 z-[-1] pointer-events-none opacity-[0.02];
+    background-image: url("https://grainy-gradients.vercel.app/noise.svg");
+    filter: brightness(100%) contrast(150%);
+  }
+
+  /* Smooth Radial Gradient for the background */
+  body {
+    @apply bg-background text-foreground antialiased;
+    background: radial-gradient(
+      circle at 50% 50%, 
+      oklch(19.829% 0.00765 248.285) 0%, 
+      oklch(0% 0 0) 100%
+    );
+  }
+}
