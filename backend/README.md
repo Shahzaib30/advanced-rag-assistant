@@ -1,60 +1,51 @@
 # Backend
 
-This folder contains the FastAPI service that powers the chatbot, lead capture, admin dashboard data, and knowledge-base operations.
+The FastAPI service behind the chat and the admin dashboard.
 
-## What it does
+| File | Purpose |
+|---|---|
+| `app/main.py` | HTTP API |
+| `app/graph.py` | Conversation workflow (LangGraph) and prompts |
+| `app/knowledge_base.py` | Indexing and hybrid search |
+| `app/documents.py` | File reading and heading-aware chunking |
+| `app/leads.py` | Contact detail extraction |
+| `app/providers.py` | Chat, embedding and reranker models |
+| `app/database.py` | PostgreSQL storage |
+| `evals/` | Test questions, scoring, and the original pipeline as the baseline |
 
-- Serves the streaming chat endpoint used by the frontend.
-- Persists leads, transcripts, and sessions in PostgreSQL.
-- Loads the default knowledge base from `app/docs/business_info.txt`.
-- Accepts TXT, MD, and PDF uploads for knowledge-base expansion.
-- Refreshes the retrieval stack after knowledge-base changes.
-
-## Requirements
-
-- Python 3.10+.
-- PostgreSQL reachable through `DATABASE_URL`.
-- Ollama with the default local models used in `app/logic.py`.
-
-## Environment Variables
-
-- `DATABASE_URL` - PostgreSQL connection string.
-- `ADMIN_API_TOKEN` - Token required by the admin endpoints.
-
-## Install and Run
+## Run
 
 ```bash
-python -m venv .venv
+python3.12 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements-dev.txt
+uvicorn app.main:create_app --factory --reload --port 8000
 ```
 
-Activate the virtual environment, then install dependencies:
+Settings are read from the environment or a `.env` file. `DATABASE_URL`, `ADMIN_API_TOKEN` and your model's API key are required; [`.env.example`](../.env.example) lists the rest.
+
+## Test
 
 ```bash
-pip install -r requirements.txt
+docker run -d --name rag-test-db -p 127.0.0.1:55432:5432 \
+  -e POSTGRES_USER=rag -e POSTGRES_PASSWORD=rag -e POSTGRES_DB=rag_test postgres:16-alpine
+TEST_DATABASE_URL=postgresql://rag:rag@127.0.0.1:55432/rag_test pytest
 ```
 
-Start the API:
+The tests delete all tables in that database, so never point them at real data. Without `TEST_DATABASE_URL`, the database and API tests are skipped.
 
-```bash
-uvicorn app.main:app --reload --port 8000
-```
+## Endpoints
 
-## Main Endpoints
+`POST /chat` streams server-sent events: `token`, then `sources`, then `done`, or `error`.
 
-- `GET /health` - Health check.
-- `POST /chat` - Streaming RAG chat.
-- `POST /leads` - Lead capture.
-- `GET /admin/metrics` - Dashboard metrics.
-- `GET /admin/leads` - Lead listing.
-- `GET /admin/transcripts` - Transcript listing.
-- `GET /admin/sessions` - Session listing.
-- `GET /admin/knowledge-base` - Knowledge-base documents.
-- `POST /admin/knowledge-base/upload` - Upload a document.
-- `DELETE /admin/leads/{lead_id}` - Delete a lead.
-- `DELETE /admin/knowledge-base/{document_id}` - Delete a document.
+| Endpoint | Purpose |
+|---|---|
+| `GET /health` | 200 when the database is reachable, otherwise 503 |
+| `POST /chat` | Send a message |
+| `GET /chat/{session_id}/history` | Restore a conversation |
+| `POST /leads` | Save a lead from a form |
+| `GET /admin/metrics`, `/admin/leads`, `/admin/transcripts`, `/admin/sessions`, `/admin/knowledge-base` | Dashboard data |
+| `POST /admin/knowledge-base/upload` | Add a TXT, MD or PDF file |
+| `DELETE /admin/leads/{id}`, `DELETE /admin/knowledge-base/{id}` | Delete |
 
-## Data Storage
-
-- PostgreSQL tables are initialized automatically on startup.
-- Uploaded documents are stored in `app/knowledge_base_uploads/`.
-- Vector index files are stored in `app/vector_db/`.
+Admin endpoints need the `X-Admin-Token` header.

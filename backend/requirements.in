@@ -1,0 +1,16 @@
+# Direct dependencies. After editing, regenerate the lock file:
+#   uv pip compile requirements.in --python-version 3.12 -o requirements.txt
+fastapi
+uvicorn
+python-multipart
+python-dotenv
+psycopg[binary,pool]
+langgraph
+langchain-core
+langchain-openai          # DeepSeek, OpenAI, Gemini and any OpenAI-compatible API
+langchain-anthropic       # LLM_PROVIDER=anthropic
+langchain-chroma
+langchain-text-splitters
+fastembed                 # local embeddings + reranker: ONNX, no PyTorch, no API key
+rank-bm25
+pypdf
