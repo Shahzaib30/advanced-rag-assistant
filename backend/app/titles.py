@@ -7,7 +7,9 @@ from langchain_core.messages import HumanMessage, SystemMessage
 
 logger = logging.getLogger(__name__)
 
-TITLE_PROMPT = "Write a 2 to 4 word title for this support conversation. Reply with the title only."
+TITLE_PROMPT = """Write a 2 to 4 word title saying what the visitor asked about in this support conversation.
+Use only names and topics that appear in the conversation. Never invent a name.
+Reply with the title only."""
 MAX_TITLE_LENGTH = 60
 
 
