@@ -1,21 +1,26 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { motion } from "framer-motion";
 import { ArrowUpRight, MessageCircleMore, RefreshCw, Zap } from "lucide-react";
 import { v4 as uuidv4 } from "uuid";
 
+import { MessageBubble, type ChatMessage } from "@/components/message-bubble";
+import { BACKEND_URL } from "@/lib/api";
+import { readChatEvents, type Source } from "@/lib/chat-stream";
+
 type ConnectionStatus = "connecting" | "online" | "offline";
-type ChatRole = "user" | "assistant";
+type HistoryMessage = { id: number; role: "user" | "assistant"; content: string; sources: Source[] | null };
 
-type ChatMessage = {
-  id: string;
-  role: ChatRole;
-  content: string;
-  status?: "streaming" | "complete";
+const STORAGE_KEY = "chatID";
+const MAX_MESSAGE_LENGTH = 2000;
+const UNREACHABLE = "I could not reach the support service. Please check your connection and try again.";
+
+const connectionLabels: Record<ConnectionStatus, string> = {
+  connecting: "Connecting to backend",
+  online: "System connected",
+  offline: "Backend offline",
 };
-
-const BACKEND_URL = process.env.NEXT_PUBLIC_BACKEND_URL ?? "http://localhost:8000";
 
 const quickPrompts = ["What services do you offer?", "How do I get a quote?", "Tell me about pricing."];
 
@@ -25,43 +30,39 @@ export default function ChatPage() {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [messageText, setMessageText] = useState("");
   const [isSending, setIsSending] = useState(false);
-  const [errorText, setErrorText] = useState<string>("");
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
 
-  const connectionLabel = useMemo(() => {
-    if (status === "online") {
-      return "System connected";
-    }
-    if (status === "offline") {
-      return "Backend offline";
-    }
-    return "Connecting to backend";
-  }, [status]);
-
   useEffect(() => {
-    const timeoutId = window.setTimeout(() => {
-      const storedThreadId = localStorage.getItem("chatID");
-      if (storedThreadId) {
-        setThreadId(storedThreadId);
-      } else {
-        const newThreadId = uuidv4();
-        localStorage.setItem("chatID", newThreadId);
-        setThreadId(newThreadId);
-      }
+    const connect = async () => {
+      const storedId = localStorage.getItem(STORAGE_KEY);
+      const sessionId = storedId ?? uuidv4();
+      localStorage.setItem(STORAGE_KEY, sessionId);
+      setThreadId(sessionId);
 
-      const checkConnection = async () => {
-        try {
-          const response = await fetch(`${BACKEND_URL}/health`);
-          setStatus(response.ok ? "online" : "offline");
-        } catch {
-          setStatus("offline");
+      try {
+        const [health, history] = await Promise.all([
+          fetch(`${BACKEND_URL}/health`),
+          storedId ? fetch(`${BACKEND_URL}/chat/${storedId}/history`) : null,
+        ]);
+        setStatus(health.ok ? "online" : "offline");
+        if (history?.ok) {
+          const data = (await history.json()) as { messages: HistoryMessage[] };
+          const restored = data.messages.map((message) => ({
+            id: String(message.id),
+            role: message.role,
+            content: message.content,
+            sources: message.sources ?? [],
+            status: "complete" as const,
+          }));
+          // Keep anything the visitor sent while the history was loading.
+          setMessages((current) => (current.length ? current : restored));
         }
-      };
+      } catch {
+        setStatus("offline");
+      }
+    };
 
-      void checkConnection();
-    }, 0);
-
-    return () => window.clearTimeout(timeoutId);
+    void connect();
   }, []);
 
   useEffect(() => {
@@ -70,55 +71,29 @@ export default function ChatPage() {
 
   const resetChat = () => {
     const newThreadId = uuidv4();
-    localStorage.setItem("chatID", newThreadId);
+    localStorage.setItem(STORAGE_KEY, newThreadId);
     setThreadId(newThreadId);
     setMessages([]);
     setMessageText("");
-    setErrorText("");
   };
 
-  const updateAssistantMessage = (messageId: string, chunk: string) => {
-    setMessages((currentMessages) =>
-      currentMessages.map((message) =>
-        message.id === messageId
-          ? { ...message, content: `${message.content}${chunk}`, status: "streaming" }
-          : message,
-      ),
-    );
-  };
-
-  const completeAssistantMessage = (messageId: string) => {
-    setMessages((currentMessages) =>
-      currentMessages.map((message) =>
-        message.id === messageId ? { ...message, status: "complete" } : message,
-      ),
+  const updateMessage = (id: string, change: (message: ChatMessage) => Partial<ChatMessage>) => {
+    setMessages((current) =>
+      current.map((message) => (message.id === id ? { ...message, ...change(message) } : message)),
     );
   };
 
   const sendMessage = async (overrideText?: string) => {
-    const trimmedText = (overrideText ?? messageText).trim();
-    if (!trimmedText || isSending) {
+    const text = (overrideText ?? messageText).trim();
+    if (!text || isSending || !threadId) {
       return;
     }
 
-    const sessionId = threadId || uuidv4();
-    if (!threadId) {
-      localStorage.setItem("chatID", sessionId);
-      setThreadId(sessionId);
-    }
-
-    const userMessage: ChatMessage = {
-      id: uuidv4(),
-      role: "user",
-      content: trimmedText,
-    };
-    const assistantMessageId = uuidv4();
-
-    setErrorText("");
-    setMessages((currentMessages) => [
-      ...currentMessages,
-      userMessage,
-      { id: assistantMessageId, role: "assistant", content: "", status: "streaming" },
+    const replyId = uuidv4();
+    setMessages((current) => [
+      ...current,
+      { id: uuidv4(), role: "user", content: text, sources: [], status: "complete" },
+      { id: replyId, role: "assistant", content: "", sources: [], status: "streaming" },
     ]);
     setMessageText("");
     setIsSending(true);
@@ -126,81 +101,41 @@ export default function ChatPage() {
     try {
       const response = await fetch(`${BACKEND_URL}/chat`, {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          message: trimmedText,
-          session_id: sessionId,
-        }),
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ message: text, session_id: threadId }),
       });
-
+      if (response.status === 429) {
+        updateMessage(replyId, () => ({
+          content: "You are sending messages too quickly. Please wait a minute and try again.",
+          status: "error",
+        }));
+        return;
+      }
       if (!response.ok || !response.body) {
-        throw new Error("The backend did not return a streaming response.");
+        throw new Error(`Unexpected response: ${response.status}`);
       }
 
-      const reader = response.body.getReader();
-      const decoder = new TextDecoder();
-      let buffer = "";
-
-      while (true) {
-        const { value, done } = await reader.read();
-        if (done) {
-          break;
-        }
-
-        buffer += decoder.decode(value, { stream: true });
-        const events = buffer.split("\n\n");
-        buffer = events.pop() ?? "";
-
-        for (const event of events) {
-          const dataLine = event
-            .split("\n")
-            .find((line) => line.startsWith("data:"));
-
-          if (!dataLine) {
-            continue;
-          }
-
-          const payloadText = dataLine.replace(/^data:\s*/, "").trim();
-          if (!payloadText) {
-            continue;
-          }
-
-          const payload = JSON.parse(payloadText) as { text?: string; done?: boolean };
-          if (payload.text) {
-            updateAssistantMessage(assistantMessageId, payload.text);
-          }
-          if (payload.done) {
-            completeAssistantMessage(assistantMessageId);
-          }
+      let finished = false;
+      for await (const event of readChatEvents(response.body)) {
+        if (event.type === "token") {
+          updateMessage(replyId, (message) => ({ content: message.content + event.text }));
+        } else if (event.type === "sources") {
+          updateMessage(replyId, () => ({ sources: event.sources }));
+        } else if (event.type === "error") {
+          updateMessage(replyId, () => ({ content: event.message, status: "error" }));
+          finished = true;
+        } else {
+          updateMessage(replyId, () => ({ status: "complete" }));
+          finished = true;
         }
       }
-
-      if (buffer.trim()) {
-        const dataLine = buffer
-          .split("\n")
-          .find((line) => line.startsWith("data:"));
-        if (dataLine) {
-          const payloadText = dataLine.replace(/^data:\s*/, "").trim();
-          if (payloadText) {
-            const payload = JSON.parse(payloadText) as { text?: string; done?: boolean };
-            if (payload.text) {
-              updateAssistantMessage(assistantMessageId, payload.text);
-            }
-            if (payload.done) {
-              completeAssistantMessage(assistantMessageId);
-            }
-          }
-        }
+      if (!finished) {
+        throw new Error("The reply was cut off.");
       }
-
-      completeAssistantMessage(assistantMessageId);
+      setStatus("online");
     } catch (error) {
-      const friendlyError = error instanceof Error ? error.message : "Something went wrong while sending the message.";
-      setErrorText(friendlyError);
-      updateAssistantMessage(assistantMessageId, "I could not reach the backend right now. Please try again.");
-      completeAssistantMessage(assistantMessageId);
+      console.error(error);
+      updateMessage(replyId, () => ({ content: UNREACHABLE, status: "error" }));
     } finally {
       setIsSending(false);
     }
@@ -208,10 +143,8 @@ export default function ChatPage() {
 
   return (
     <div className="relative h-[100dvh] overflow-hidden bg-[#07070b] text-white">
-      <div className="absolute inset-0)" />
-      <div className="absolute left-[-8rem] top-16 h-72 w-72 rounded-full-400/20 blur-3xl" />
-      <div className="absolute right-[-6rem] top-32 h-80 w-80 rounded-full-500/20 blur-3xl" />
-      <div className="absolute bottom-0 left-1/3 h-72 w-72 rounded-full-500/20 blur-3xl" />
+      <div className="absolute left-[-8rem] top-16 h-72 w-72 rounded-full bg-cyan-400/10 blur-3xl" />
+      <div className="absolute right-[-6rem] top-32 h-80 w-80 rounded-full bg-fuchsia-500/10 blur-3xl" />
 
       <div className="relative z-10 mx-auto flex h-full w-full max-w-[1600px] gap-5 p-3 md:p-4">
         <aside className="hidden w-[280px] shrink-0 flex-col justify-between overflow-y-auto rounded-[2rem] border border-white/10 bg-white/6 p-5 shadow-[0_30px_80px_rgba(0,0,0,0.55)] backdrop-blur-2xl lg:flex">
@@ -229,7 +162,7 @@ export default function ChatPage() {
             <div className="rounded-[1.5rem] border border-white/10 bg-black/20 p-4">
               <div className="mb-3 flex items-center justify-between text-[10px] uppercase tracking-[0.25em] text-white/45">
                 <span className="font-medium text-white/100">Status</span>
-                <span className="font-semibold text-cyan-300">{connectionLabel}</span>
+                <span className="font-semibold text-cyan-300">{connectionLabels[status]}</span>
               </div>
               <div className="flex items-center gap-3">
                 <span
@@ -245,7 +178,7 @@ export default function ChatPage() {
               </div>
             </div>
 
-            <div className="space-y-2 my-2 geist_a71539c9-module__T19VSG__className">
+            <div className="space-y-2 my-2">
               <p className="text-xs uppercase tracking-[0.3em] text-white/80 my-6">Quick prompts</p>
               {quickPrompts.map((prompt) => (
                 <button
@@ -254,7 +187,7 @@ export default function ChatPage() {
                   onClick={() => sendMessage(prompt)}
                   className="flex w-full items-center justify-between rounded-2xl border border-white/10 bg-white/5 px-3.5 py-2.5 text-left text-sm text-white/70 transition hover:border-white/20 hover:bg-white/10 hover:text-white"
                 >
-                  <span className="font-small">{prompt}</span>
+                  <span>{prompt}</span>
                   <ArrowUpRight className="h-4 w-4 opacity-50" />
                 </button>
               ))}
@@ -319,24 +252,9 @@ export default function ChatPage() {
                       </div>
                     </div>
                   ) : (
-                    <div className="space-y-4">
+                    <div className="space-y-4" role="log" aria-live="polite">
                       {messages.map((message) => (
-                        <motion.div
-                          key={message.id}
-                          initial={{ opacity: 0, y: 10 }}
-                          animate={{ opacity: 1, y: 0 }}
-                          className={`flex ${message.role === "user" ? "justify-end" : "justify-start"}`}
-                        >
-                          <div
-                            className={`max-w-[92%] rounded-[1.6rem] border px-4 py-3 text-sm leading-7 md:max-w-[78%] md:px-5 md:py-4 ${
-                              message.role === "user"
-                                ? "border-cyan-400/20 bg-cyan-400/10 text-white shadow-[0_18px_50px_rgba(14,141,138,0.15)]"
-                                : "border-white/10 bg-white/6 text-white/80 shadow-[0_18px_50px_rgba(0,0,0,0.2)]"
-                            }`}
-                          >
-                            <p className="whitespace-pre-wrap">{message.content || (message.status === "streaming" ? "Typing..." : "")}</p>
-                          </div>
-                        </motion.div>
+                        <MessageBubble key={message.id} message={message} />
                       ))}
                       <div ref={messagesEndRef} />
                     </div>
@@ -358,11 +276,14 @@ export default function ChatPage() {
                         }
                       }}
                       rows={1}
+                      maxLength={MAX_MESSAGE_LENGTH}
+                      aria-label="Your message"
                       placeholder="Type your message..."
                       className="max-h-36 flex-1 resize-none border-none bg-transparent px-3 py-3 text-sm text-white outline-none placeholder:text-white/25"
                     />
                     <button
                       type="button"
+                      aria-label="Send message"
                       disabled={isSending || messageText.trim().length === 0}
                       onClick={() => void sendMessage()}
                       className="inline-flex h-12 w-12 items-center justify-center rounded-full bg-gradient-to-br from-cyan-200 to-fuchsia-200 text-black transition hover:scale-[1.03] disabled:cursor-not-allowed disabled:opacity-40"
@@ -370,9 +291,6 @@ export default function ChatPage() {
                       <ArrowUpRight className="h-5 w-5" />
                     </button>
                   </div>
-                </div>
-                <div className="mt-2 min-h-5 text-xs text-rose-300">
-                  {errorText}
                 </div>
               </div>
             </div>

@@ -1,13 +1,11 @@
 @import "tailwindcss";
-@import "tw-animate-css";
-@import "shadcn/tailwind.css";
 
 @custom-variant dark (&:is(.dark *));
 
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans: var(--font-sans);
+  --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
   --font-heading: var(--font-sans);
   --color-sidebar-ring: var(--sidebar-ring);
@@ -93,14 +91,6 @@
 }
 
 @layer base {
-  /* This creates the Grainy Texture you wanted */
-  body::before {
-    content: "";
-    @apply fixed inset-0 z-[-1] pointer-events-none opacity-[0.02];
-    background-image: url("https://grainy-gradients.vercel.app/noise.svg");
-    filter: brightness(100%) contrast(150%);
-  }
-
   /* Smooth Radial Gradient for the background */
   body {
     @apply bg-background text-foreground antialiased;

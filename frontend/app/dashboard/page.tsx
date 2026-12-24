@@ -16,15 +16,18 @@ import {
   Users,
 } from "lucide-react";
 
-const BACKEND_URL = process.env.NEXT_PUBLIC_BACKEND_URL ?? "http://localhost:8000";
+import { BACKEND_URL } from "@/lib/api";
+
 const STORAGE_KEY = "adminToken";
+const OFFLINE = "The backend cannot be reached. The data below may be out of date.";
 
 type ViewKey = "overview" | "leads" | "transcripts" | "knowledge";
 
 type LeadRow = {
   id: number;
-  name: string;
+  name: string | null;
   email: string;
+  check_in_date: string | null;
   message: string;
   created_at: string;
 };
@@ -49,8 +52,6 @@ type ChatSessionRow = {
 type KnowledgeBaseDocument = {
   id: number;
   original_name: string;
-  stored_name: string;
-  file_path: string;
   file_type: string;
   created_at: string | null;
   source?: string;
@@ -65,7 +66,7 @@ type Metrics = {
   knowledge_base_documents: number;
   messages_today: number;
   latest_activity: string | null;
-  default_knowledge_base_document?: number;
+  answer_coverage: number | null;
 };
 
 const navItems: Array<{ key: ViewKey; label: string; icon: typeof LayoutDashboard }> = [
@@ -89,24 +90,32 @@ export default function DashboardPage() {
     knowledge_base_documents: 0,
     messages_today: 0,
     latest_activity: null,
+    answer_coverage: null,
   });
   const [leads, setLeads] = useState<LeadRow[]>([]);
   const [transcripts, setTranscripts] = useState<TranscriptRow[]>([]);
   const [sessions, setSessions] = useState<ChatSessionRow[]>([]);
   const [documents, setDocuments] = useState<KnowledgeBaseDocument[]>([]);
   const [uploadFile, setUploadFile] = useState<File | null>(null);
+  const [isUploading, setIsUploading] = useState(false);
+  const [isDraggingFile, setIsDraggingFile] = useState(false);
+  const [confirmingDelete, setConfirmingDelete] = useState<string | null>(null);
 
   const latestLead = leads[0];
   const latestTranscript = transcripts[0];
   const latestSession = sessions[0];
+  // Uploads come newest first, after the built-in document, which has no date.
+  const latestDocument = documents.find((document) => document.created_at) ?? documents[0];
 
-  const loadDashboard = useCallback(async (tokenToUse: string) => {
+  const loadDashboard = useCallback(async (tokenToUse: string, inBackground = false) => {
     if (!tokenToUse) {
       return;
     }
 
-    setLoading(true);
-    setErrorText("");
+    if (!inBackground) {
+      setLoading(true);
+      setErrorText("");
+    }
 
     try {
       const [metricsResponse, leadsResponse, transcriptsResponse, sessionsResponse, knowledgeBaseResponse] = await Promise.all([
@@ -127,11 +136,17 @@ export default function DashboardPage() {
         }),
       ]);
 
-      if (metricsResponse.status === 403 || leadsResponse.status === 403 || transcriptsResponse.status === 403 || sessionsResponse.status === 403 || knowledgeBaseResponse.status === 403) {
-        throw new Error("Invalid admin token.");
+      const responses = [metricsResponse, leadsResponse, transcriptsResponse, sessionsResponse, knowledgeBaseResponse];
+      // The backend only rate-limits wrong tokens, so 429 also means this token is not valid.
+      if (responses.some((response) => response.status === 403 || response.status === 429)) {
+        const tooMany = responses.some((response) => response.status === 429);
+        setErrorText(tooMany ? "Too many attempts. Please wait a minute and try again." : "Invalid admin token.");
+        setAdminToken("");
+        setTokenInput("");
+        localStorage.removeItem(STORAGE_KEY);
+        return;
       }
-
-      if (!metricsResponse.ok || !leadsResponse.ok || !transcriptsResponse.ok || !sessionsResponse.ok || !knowledgeBaseResponse.ok) {
+      if (responses.some((response) => !response.ok)) {
         throw new Error("The dashboard data could not be loaded.");
       }
 
@@ -146,12 +161,13 @@ export default function DashboardPage() {
       setTranscripts(transcriptsData.transcripts ?? []);
       setSessions(sessionsData.sessions ?? []);
       setDocuments(knowledgeBaseData.documents ?? []);
+      if (inBackground) {
+        setErrorText((current) => (current === OFFLINE ? "" : current));
+      }
     } catch (error) {
-      const message = error instanceof Error ? error.message : "The dashboard could not be loaded.";
-      setErrorText(message);
-      setAdminToken("");
-      setTokenInput("");
-      localStorage.removeItem(STORAGE_KEY);
+      // A passing network problem must not sign the admin out.
+      console.error(error);
+      setErrorText(OFFLINE);
     } finally {
       setLoading(false);
     }
@@ -178,7 +194,7 @@ export default function DashboardPage() {
     }
 
     const intervalId = window.setInterval(() => {
-      void loadDashboard(adminToken);
+      void loadDashboard(adminToken, true);
     }, 15000);
 
     return () => window.clearInterval(intervalId);
@@ -232,19 +248,32 @@ export default function DashboardPage() {
     const formData = new FormData();
     formData.append("file", uploadFile);
 
-    const response = await apiFetch("/admin/knowledge-base/upload", {
-      method: "POST",
-      body: formData,
-    });
+    setIsUploading(true);
+    setErrorText("");
+    try {
+      const response = await apiFetch("/admin/knowledge-base/upload", { method: "POST", body: formData });
+      if (!response.ok) {
+        const payload = (await response.json().catch(() => ({}))) as { detail?: string };
+        setErrorText(payload.detail ?? "The document could not be uploaded.");
+        return;
+      }
+      setUploadFile(null);
+      await refreshDashboard();
+    } catch {
+      setErrorText("The document could not be uploaded.");
+    } finally {
+      setIsUploading(false);
+    }
+  };
 
-    if (!response.ok) {
-      const payload = await response.json().catch(() => ({}));
-      setErrorText(payload.detail ?? "The document could not be uploaded.");
+  /** The first click asks for confirmation, the second one deletes. */
+  const confirmDelete = (key: string, remove: () => Promise<void>) => {
+    if (confirmingDelete !== key) {
+      setConfirmingDelete(key);
       return;
     }
-
-    setUploadFile(null);
-    await refreshDashboard();
+    setConfirmingDelete(null);
+    void remove();
   };
 
   const deleteKnowledgeBaseDocument = async (documentId: number) => {
@@ -258,19 +287,18 @@ export default function DashboardPage() {
 
   const overviewCards = [
     { label: "Leads", value: metrics.lead_count, icon: Users },
-    { label: "Transcripts", value: metrics.transcript_count, icon: MessageSquareText },
-    { label: "Active sessions", value: metrics.active_sessions, icon: BarChart3 },
+    { label: "Messages", value: metrics.transcript_count, icon: MessageSquareText },
+    { label: "Conversations", value: metrics.active_sessions, icon: BarChart3 },
     { label: "KB documents", value: metrics.knowledge_base_documents, icon: Archive },
   ];
-
-  const visibleDocuments = documents;
 
   const formatTimestamp = (value: string | null | undefined) => {
     if (!value) {
       return "-";
     }
 
-    const parsedDate = new Date(value);
+    // The backend sends UTC times without a time zone.
+    const parsedDate = new Date(/(Z|[+-]\d\d:\d\d)$/.test(value) ? value : `${value}Z`);
     if (Number.isNaN(parsedDate.getTime())) {
       return value;
     }
@@ -315,6 +343,12 @@ export default function DashboardPage() {
                 value={tokenInput}
                 onChange={(event) => setTokenInput(event.target.value)}
                 type="password"
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") {
+                    void unlockDashboard();
+                  }
+                }}
+                aria-label="Admin token"
                 placeholder="Enter admin token"
                 className="w-full rounded-2xl border border-white/10 bg-black/25 px-4 py-3 text-sm text-white outline-none placeholder:text-white/25 focus:border-cyan-400/40"
               />
@@ -432,6 +466,22 @@ export default function DashboardPage() {
           </motion.header>
 
           <div className="flex min-h-0 flex-1 flex-col overflow-hidden px-4 py-4 md:px-8 md:py-6">
+            <nav aria-label="Dashboard sections" className="mb-4 flex shrink-0 gap-2 overflow-x-auto pb-1 lg:hidden">
+              {navItems.map((item) => (
+                <button
+                  key={item.key}
+                  type="button"
+                  onClick={() => setActiveView(item.key)}
+                  className={`shrink-0 rounded-full border px-4 py-2 text-xs transition ${
+                    activeView === item.key
+                      ? "border-cyan-400/30 bg-white/10 text-white"
+                      : "border-white/10 bg-white/5 text-white/65"
+                  }`}
+                >
+                  {item.label}
+                </button>
+              ))}
+            </nav>
             {loading ? <div className="mb-4 rounded-2xl border border-white/10 bg-white/5 px-4 py-3 text-sm text-white/60">Loading dashboard data...</div> : null}
             {errorText ? <div className="mb-4 rounded-2xl border border-rose-400/20 bg-rose-400/10 px-4 py-3 text-sm text-rose-200">{errorText}</div> : null}
 
@@ -471,20 +521,16 @@ export default function DashboardPage() {
                         <span>Messages today</span>
                         <span className="font-medium text-white">{metrics.messages_today}</span>
                       </div>
-                      <div className="h-2 rounded-full bg-white/8">
-                        <div
-                          className="h-2 rounded-full bg-gradient-to-r from-cyan-400 via-fuchsia-500 to-emerald-400"
-                          style={{ width: `${Math.min(100, metrics.messages_today * 6 + 18)}%` }}
-                        />
-                      </div>
                       <div className="flex items-center justify-between">
-                        <span>Response coverage</span>
-                        <span className="font-medium text-white">{metrics.transcript_count ? Math.min(100, Math.round((metrics.active_sessions / Math.max(metrics.transcript_count, 1)) * 100)) : 0}%</span>
+                        <span>Replies backed by a source</span>
+                        <span className="font-medium text-white">
+                          {metrics.answer_coverage === null ? "No replies yet" : `${metrics.answer_coverage}%`}
+                        </span>
                       </div>
                       <div className="h-2 rounded-full bg-white/8">
                         <div
                           className="h-2 rounded-full bg-gradient-to-r from-emerald-400 to-cyan-400"
-                          style={{ width: `${metrics.transcript_count ? Math.min(100, Math.round((metrics.active_sessions / Math.max(metrics.transcript_count, 1)) * 100)) : 0}%` }}
+                          style={{ width: `${metrics.answer_coverage ?? 0}%` }}
                         />
                       </div>
                       <div className="flex items-center justify-between">
@@ -505,7 +551,7 @@ export default function DashboardPage() {
                     <div className="space-y-4 text-sm text-white/68">
                       <div className="rounded-2xl border border-white/10 bg-white/5 p-4">
                         <p className="text-white/40">Latest lead</p>
-                        <p className="mt-1 font-medium text-white">{latestLead ? latestLead.name : "No leads yet"}</p>
+                        <p className="mt-1 font-medium text-white">{latestLead ? (latestLead.name ?? "Name not given") : "No leads yet"}</p>
                         <p className="mt-1 text-white/55">{latestLead ? latestLead.email : "Lead table is empty."}</p>
                       </div>
                       <div className="rounded-2xl border border-white/10 bg-white/5 p-4">
@@ -515,8 +561,8 @@ export default function DashboardPage() {
                       </div>
                       <div className="rounded-2xl border border-white/10 bg-white/5 p-4">
                         <p className="text-white/40">Latest KB update</p>
-                        <p className="mt-1 font-medium text-white">{visibleDocuments[0]?.original_name ?? "business_info.txt"}</p>
-                        <p className="mt-1 text-white/55">{formatTimestamp(metrics.latest_activity) ?? "Waiting for backend activity."}</p>
+                        <p className="mt-1 font-medium text-white">{latestDocument?.original_name ?? "No documents yet"}</p>
+                        <p className="mt-1 text-white/55">{latestDocument?.created_at ? formatTimestamp(latestDocument.created_at) : "Included with the app"}</p>
                       </div>
                     </div>
                   </div>
@@ -534,12 +580,13 @@ export default function DashboardPage() {
                   <Users className="h-5 w-5 text-cyan-300" />
                 </div>
                 <div className="min-h-0 overflow-hidden rounded-[1.5rem] border border-white/10">
-                  <div className="max-h-[calc(100dvh-18rem)] overflow-y-auto">
+                  <div className="max-h-[calc(100dvh-18rem)] overflow-auto">
                     <table className="min-w-full divide-y divide-white/10 text-left text-sm">
                       <thead className="bg-white/5 text-white/45">
                         <tr>
                           <th className="px-4 py-3 font-medium">Name</th>
                           <th className="px-4 py-3 font-medium">Email</th>
+                          <th className="whitespace-nowrap px-4 py-3 font-medium">Check-in</th>
                           <th className="px-4 py-3 font-medium">Message</th>
                           <th className="px-4 py-3 font-medium">Created</th>
                           <th className="px-4 py-3 font-medium">Action</th>
@@ -548,27 +595,28 @@ export default function DashboardPage() {
                       <tbody className="divide-y divide-white/10">
                         {leads.length === 0 ? (
                           <tr>
-                            <td colSpan={5} className="px-4 py-8 text-center text-white/45">
+                            <td colSpan={6} className="px-4 py-8 text-center text-white/45">
                               No leads captured yet.
                             </td>
                           </tr>
                         ) : (
                           leads.map((lead) => (
                             <tr key={lead.id} className="bg-white/[0.02] hover:bg-white/[0.04]">
-                              <td className="px-4 py-4 font-medium text-white">{lead.name}</td>
+                              <td className="whitespace-nowrap px-4 py-4 font-medium text-white">{lead.name ?? "Not given"}</td>
                               <td className="px-4 py-4 text-white/65">{lead.email}</td>
+                              <td className="whitespace-nowrap px-4 py-4 text-white/65">{lead.check_in_date ?? "Not given"}</td>
                               <td className="px-4 py-4 text-white/55">
-                                <span className="block max-w-xl truncate">{lead.message}</span>
+                                <span className="line-clamp-2 min-w-48 max-w-md">{lead.message}</span>
                               </td>
-                              <td className="px-4 py-4 text-white/50">{formatTimestamp(lead.created_at)}</td>
+                              <td className="whitespace-nowrap px-4 py-4 text-white/50">{formatTimestamp(lead.created_at)}</td>
                               <td className="px-4 py-4">
                                 <button
                                   type="button"
-                                  onClick={() => void deleteLead(lead.id)}
+                                  onClick={() => confirmDelete(`lead-${lead.id}`, () => deleteLead(lead.id))}
                                   className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/5 px-3 py-2 text-xs text-white/65 transition hover:border-rose-400/30 hover:bg-rose-400/10 hover:text-rose-200"
                                 >
                                   <Trash2 className="h-3.5 w-3.5" />
-                                  Delete
+                                  {confirmingDelete === `lead-${lead.id}` ? "Confirm delete" : "Delete"}
                                 </button>
                               </td>
                             </tr>
@@ -648,7 +696,21 @@ export default function DashboardPage() {
                       <FileUp className="h-5 w-5 text-emerald-300" />
                     </div>
 
-                    <label className="flex cursor-pointer flex-col items-center justify-center rounded-[1.5rem] border border-dashed border-white/15 bg-white/5 px-4 py-10 text-center transition hover:border-cyan-400/35 hover:bg-white/8">
+                    <label
+                      onDragOver={(event) => {
+                        event.preventDefault();
+                        setIsDraggingFile(true);
+                      }}
+                      onDragLeave={() => setIsDraggingFile(false)}
+                      onDrop={(event) => {
+                        event.preventDefault();
+                        setIsDraggingFile(false);
+                        setUploadFile(event.dataTransfer.files[0] ?? null);
+                      }}
+                      className={`flex cursor-pointer flex-col items-center justify-center rounded-[1.5rem] border border-dashed px-4 py-10 text-center transition hover:border-cyan-400/35 hover:bg-white/8 ${
+                        isDraggingFile ? "border-cyan-400/60 bg-cyan-400/10" : "border-white/15 bg-white/5"
+                      }`}
+                    >
                       <input
                         type="file"
                         accept=".txt,.md,.pdf"
@@ -656,8 +718,8 @@ export default function DashboardPage() {
                         onChange={(event) => setUploadFile(event.target.files?.[0] ?? null)}
                       />
                       <Archive className="mb-3 h-8 w-8 text-cyan-300" />
-                      <p className="text-sm font-medium text-white">Drop a PDF or text file here</p>
-                      <p className="mt-2 text-xs text-white/45">Upload a new doc to refresh the assistant knowledge base.</p>
+                      <p className="text-sm font-medium text-white">Drop a PDF or text file here, or click to choose</p>
+                      <p className="mt-2 text-xs text-white/45">PDF, TXT or Markdown, up to 10 MB.</p>
                     </label>
 
                     <div className="mt-4 rounded-2xl border border-white/10 bg-white/5 p-4 text-sm text-white/65">
@@ -667,11 +729,12 @@ export default function DashboardPage() {
 
                     <button
                       type="button"
+                      disabled={!uploadFile || isUploading}
                       onClick={() => void uploadKnowledgeBaseFile()}
-                      className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-emerald-400 to-cyan-400 px-4 py-3 text-sm font-semibold text-black transition hover:scale-[1.01]"
+                      className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-emerald-400 to-cyan-400 px-4 py-3 text-sm font-semibold text-black transition hover:scale-[1.01] disabled:cursor-not-allowed disabled:opacity-40"
                     >
                       <FileUp className="h-4 w-4" />
-                      Upload and refresh
+                      {isUploading ? "Indexing document..." : "Upload document"}
                     </button>
                   </div>
 
@@ -685,12 +748,12 @@ export default function DashboardPage() {
                     </div>
 
                     <div className="space-y-3">
-                      {visibleDocuments.length === 0 ? (
+                      {documents.length === 0 ? (
                         <div className="rounded-2xl border border-white/10 bg-white/5 p-5 text-sm text-white/45">
                           No documents loaded yet.
                         </div>
                       ) : (
-                        visibleDocuments.map((document) => (
+                        documents.map((document) => (
                           <div key={`${document.id}-${document.original_name}`} className="rounded-2xl border border-white/10 bg-white/5 p-4">
                             <div className="flex items-start justify-between gap-3">
                               <div>
@@ -701,18 +764,20 @@ export default function DashboardPage() {
                               {document.can_delete ? (
                                 <button
                                   type="button"
-                                  onClick={() => void deleteKnowledgeBaseDocument(document.id)}
+                                  onClick={() =>
+                                    confirmDelete(`document-${document.id}`, () => deleteKnowledgeBaseDocument(document.id))
+                                  }
                                   className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/5 px-3 py-2 text-xs text-white/65 transition hover:border-rose-400/30 hover:bg-rose-400/10 hover:text-rose-200"
                                 >
                                   <Trash2 className="h-3.5 w-3.5" />
-                                  Delete
+                                  {confirmingDelete === `document-${document.id}` ? "Confirm delete" : "Delete"}
                                 </button>
                               ) : (
                                 <span className="rounded-full border border-cyan-400/20 bg-cyan-400/10 px-3 py-2 text-xs text-cyan-200">Protected</span>
                               )}
                             </div>
                             <p className="mt-3 text-[11px] uppercase tracking-[0.25em] text-white/30">
-                              {document.size ? `${Math.round(document.size / 1024)} KB` : "Size unavailable"}
+                              {document.size ? `${Math.max(1, Math.round(document.size / 1024))} KB` : "Size unavailable"}
                             </p>
                           </div>
                         ))
