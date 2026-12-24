@@ -4,7 +4,9 @@ A customer support chatbot that answers from a company's own documents and shows
 
 Built with Next.js, FastAPI, LangGraph, ChromaDB and PostgreSQL. It works with DeepSeek, OpenAI, Gemini, Anthropic or any OpenAI-compatible API. Embeddings and reranking run locally, so search needs no API key.
 
-![Customer chat experience](docs/screenshots/frontend-overview.png)
+![Demo: asking questions, capturing a lead, and adding a document in the dashboard](docs/demo/demo.gif)
+
+[Watch in higher quality (MP4)](docs/demo/demo.mp4). The answers are generated live by Claude Haiku 5.5; the time spent waiting for the model has been shortened.
 
 ## Retrieval quality
 
@@ -77,7 +79,28 @@ Rate limits are kept in memory, so they are counted per server process. Behind a
 
 CI runs linting, type checks, the backend tests against PostgreSQL, the frontend tests, and the retrieval evaluation, which fails if hit@1 drops below 85%.
 
-## More screenshots
+## Screenshots
 
-![Admin access](docs/screenshots/admin-lock-screen.png)
-![Knowledge base management](docs/screenshots/knowledge-base.png)
+**Chat**
+
+![A visitor asks about a cabin and a dog, and each answer links to its source](docs/screenshots/chat-ui.png)
+
+**Dashboard overview**
+
+![Dashboard with leads, messages and the share of replies backed by a source](docs/screenshots/dashboard-overview.png)
+
+**Leads captured from the chat**
+
+![A lead with name, email and check-in date](docs/screenshots/leads.png)
+
+**Knowledge base**
+
+![Uploading and managing documents](docs/screenshots/knowledge-base.png)
+
+**Admin access**
+
+![Admin token prompt](docs/screenshots/admin-lock-screen.png)
+
+**On a phone**
+
+<img src="docs/screenshots/chat-mobile.png" alt="The chat on a phone" width="300">
