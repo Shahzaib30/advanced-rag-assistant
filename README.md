@@ -1,144 +1,83 @@
 # Advanced RAG Assistant
 
-Advanced RAG Assistant is a production-style customer support chatbot built with a Next.js frontend, a FastAPI backend, LangChain/LangGraph orchestration, and a persistent knowledge base. The system is designed to answer business questions from curated documents, stream responses in real time, capture leads, and expose an admin console for monitoring and content management.
+A customer support chatbot that answers from a company's own documents and shows its sources. It captures leads during the conversation and has an admin dashboard for leads, transcripts and documents.
 
-## Highlights
-
-- Real-time chat experience with streamed assistant responses.
-- Retrieval-augmented generation backed by a default knowledge base and uploaded documents.
-- Protected admin dashboard for lead review, transcripts, analytics, and knowledge-base management.
-- Support for TXT, MD, and PDF uploads.
-- Session tracking and automatic conversation titling.
-- LangGraph-powered routing with a visible workflow architecture.
-
-## Screenshots
-
-### Customer Chat
+Built with Next.js, FastAPI, LangGraph, ChromaDB and PostgreSQL. It works with DeepSeek, OpenAI, Gemini, Anthropic or any OpenAI-compatible API. Embeddings and reranking run locally, so search needs no API key.
 
 ![Customer chat experience](docs/screenshots/frontend-overview.png)
 
-### Streaming Conversation
+## Retrieval quality
 
-![Streaming support chat](docs/screenshots/chat-ui.png)
+Each change to the search pipeline was measured on the 32 standalone questions in [`backend/evals/dataset.jsonl`](backend/evals/dataset.jsonl):
 
-### Admin Access
+| Pipeline | hit@1 | hit@3 | hit@6 | MRR | self-contained@3 |
+|---|---|---|---|---|---|
+| Original | 50% | 72% | 97% | 0.64 | 69% |
+| + heading-aware chunks | 56% | 88% | 97% | 0.72 | 88% |
+| + rank fusion | 72% | 91% | 100% | 0.83 | 91% |
+| + reranker (current) | 94% | 97% | 97% | 0.95 | 97% |
 
-![Locked admin dashboard](docs/screenshots/admin-lock-screen.png)
+- **hit@k**: the fact needed for the answer is in the first *k* results.
+- **self-contained@3**: one of the first three results holds the fact *and* names its subject. For example, the original chunks separated "$350/night" from "The Lookout".
 
-### Knowledge Base Management
-
-![Knowledge base management view](docs/screenshots/knowledge-base.png)
-
-### LangGraph Workflow
-
-![LangGraph architecture](docs/screenshots/langgraph-architecture.png)
-
-## Tech Stack
-
-- Frontend: Next.js, React, Tailwind CSS, Framer Motion, Lucide React.
-- Backend: FastAPI, LangChain, LangGraph, ChromaDB, PostgreSQL.
-- AI stack: Ollama embeddings and LLM orchestration.
-
-## Project Structure
-
-```text
-backend/
-  app/
-    main.py              # FastAPI app and API endpoints
-    logic.py             # RAG pipeline, routing, and graph setup
-    database.py          # PostgreSQL persistence helpers
-    docs/business_info.txt
-    knowledge_base_uploads/
-    vector_db/
-frontend/
-  app/
-    page.tsx             # Chat experience
-    dashboard/page.tsx    # Admin dashboard
-docs/screenshots/
-  frontend-overview.png
-  chat-ui.png
-  admin-lock-screen.png
-  knowledge-base.png
-  langgraph-architecture.png
-```
-
-## Prerequisites
-
-- Node.js 20+.
-- Python 3.10+.
-- PostgreSQL.
-- Ollama with the default models configured in the backend.
-
-The backend expects the following models by default:
-
-- `qwen2.5-coder:7b`
-- `nomic-embed-text:latest`
-
-## Backend Setup
+Run it yourself, no API key needed:
 
 ```bash
 cd backend
-python -m venv .venv
+python -m evals.run
 ```
 
-Activate the virtual environment, then install the dependencies:
+Add `--answers` to also generate and score full answers with your configured model. That covers all 48 questions, including follow-ups ("how much is it?") and questions the documents cannot answer.
+
+The test set is small, covers one document, and was also used to choose the reranker, so read the scores as a comparison between pipelines rather than a prediction for other data.
+
+## How it works
+
+```mermaid
+flowchart LR
+    Q[Message] --> L[Capture contact details]
+    L -->|greeting| G[Greet]
+    L -->|first question| R[Search]
+    L -->|follow-up| W[Rewrite as a full question] --> R
+    R --> A[Answer with citations]
+```
+
+- **Chunking** follows the document's own headings, and every chunk carries its section title.
+- **Search** combines vectors and BM25 with reciprocal rank fusion, then a cross-encoder reranks the results.
+- **No relevance cutoff**: in testing, real questions scored as low as unanswerable ones, so the prompt handles missing information instead.
+- **Leads**: the model extracts the name and check-in date, and a value is kept only if the visitor really typed it.
+- **Indexing** is incremental: only new text is embedded, and search keeps working meanwhile.
+
+## Run with Docker
 
 ```bash
-pip install -r requirements.txt
+cp .env.example .env    # set ADMIN_API_TOKEN, POSTGRES_PASSWORD and your model's API key
+docker compose up --build
 ```
 
-Start the API:
+- Chat: http://localhost:3000
+- Dashboard: http://localhost:3000/dashboard
 
-```bash
-uvicorn app.main:app --reload --port 8000
-```
+The first start downloads two small local models and can take a few minutes.
 
-## Frontend Setup
+## Run without Docker
 
-```bash
-cd frontend
-npm install
-```
+You need Python 3.12, Node.js 22.18+ and PostgreSQL. See [backend/README.md](backend/README.md) and [frontend/README.md](frontend/README.md).
 
-Create a `.env.local` file in `frontend/`:
+## Security
 
-```env
-NEXT_PUBLIC_BACKEND_URL=http://localhost:8000
-```
+- The server refuses to start with a missing or guessable admin token, and wrong tokens are rate-limited.
+- Chat and lead endpoints are rate-limited per visitor, and uploads are limited to 10 MB.
+- Only the origins in `ALLOWED_ORIGINS` can call the API from a browser.
+- Errors are logged on the server; visitors see a generic message.
 
-Run the client:
+Rate limits are kept in memory, so they are counted per server process. Behind a reverse proxy, set `FORWARDED_ALLOW_IPS` so that visitors are told apart. There is one shared admin token, not separate user accounts.
 
-```bash
-npm run dev
-```
+## Tests
 
-## Environment Variables
+CI runs linting, type checks, the backend tests against PostgreSQL, the frontend tests, and the retrieval evaluation, which fails if hit@1 drops below 85%.
 
-Backend:
+## More screenshots
 
-- `DATABASE_URL` - PostgreSQL connection string.
-- `ADMIN_API_TOKEN` - Token required to unlock the dashboard.
-
-Frontend:
-
-- `NEXT_PUBLIC_BACKEND_URL` - Base URL of the FastAPI backend.
-
-## API Overview
-
-- `GET /health` - Health and environment status.
-- `POST /chat` - Streaming assistant chat endpoint.
-- `POST /leads` - Stores lead submissions.
-- `GET /admin/metrics` - Dashboard metrics.
-- `GET /admin/leads` - Lead list.
-- `GET /admin/transcripts` - Conversation transcripts.
-- `GET /admin/sessions` - Session history.
-- `GET /admin/knowledge-base` - Knowledge-base documents.
-- `POST /admin/knowledge-base/upload` - Upload a new source document.
-- `DELETE /admin/leads/{lead_id}` - Remove a lead.
-- `DELETE /admin/knowledge-base/{document_id}` - Remove an uploaded document.
-
-## Notes
-
-- The default knowledge base lives at `backend/app/docs/business_info.txt`.
-- Uploaded documents are stored in `backend/app/knowledge_base_uploads/`.
-- Vector data is persisted in `backend/app/vector_db/`.
+![Admin access](docs/screenshots/admin-lock-screen.png)
+![Knowledge base management](docs/screenshots/knowledge-base.png)
